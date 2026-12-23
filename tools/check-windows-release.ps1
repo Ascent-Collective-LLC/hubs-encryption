@@ -4,7 +4,7 @@
 #   pwsh tools/check-windows-release.ps1 0.3.51     a given version
 #
 # 1. Reads the release from thehubs.gg's catalog, and its signed statement from
-#    github.com/AscentsGG/hubs-releases (apps/windows/<version>.json).
+#    github.com/Ascent-Collective-LLC/hubs-releases (apps/windows/<version>.json).
 # 2. Verifies the statement's signature with tools/release-signing-key.pem.
 # 3. Builds the encryption library at the commit the statement names, with
 #    that commit's rust/hubs-mls-ffi/build-reproducible.ps1.
@@ -22,7 +22,7 @@ $ProgressPreference = 'SilentlyContinue'
 
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $catalog = 'https://thehubs.gg/downloads/windows-native/catalog.json'
-$statements = 'https://raw.githubusercontent.com/AscentsGG/hubs-releases/main/apps/windows'
+$statements = 'https://raw.githubusercontent.com/Ascent-Collective-LLC/hubs-releases/main/apps/windows'
 $python = if (Get-Command python -ErrorAction SilentlyContinue) { 'python' } else { 'python3' }
 $work = Join-Path ([IO.Path]::GetTempPath()) ("hubs-check-" + [guid]::NewGuid().ToString('n'))
 New-Item -ItemType Directory $work | Out-Null
@@ -50,7 +50,7 @@ try {
     $source = Join-Path $work 'source'
     git clone -q --no-checkout $root $source
     git -C $source cat-file -e "$commit^{commit}" 2>$null
-    if ($LASTEXITCODE -ne 0) { git -C $source fetch -q https://github.com/AscentsGG/hubs-encryption.git $commit }
+    if ($LASTEXITCODE -ne 0) { git -C $source fetch -q https://github.com/Ascent-Collective-LLC/hubs-encryption.git $commit }
     git -C $source checkout -q $commit
     if ($LASTEXITCODE -ne 0) { throw "Couldn't check out $commit." }
 

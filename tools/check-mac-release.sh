@@ -5,7 +5,7 @@
 #   tools/check-mac-release.sh 0.1.69     a given version
 #
 # 1. Reads the release from thehubs.gg's catalog, and its signed statement from
-#    github.com/AscentsGG/hubs-releases (apps/mac/<version>.json).
+#    github.com/Ascent-Collective-LLC/hubs-releases (apps/mac/<version>.json).
 # 2. Verifies the statement's signature with tools/release-signing-key.pem.
 # 3. Builds the encryption library at the commit the statement names, with
 #    that commit's rust/hubs-mls/build-reproducible.sh.
@@ -20,7 +20,7 @@ set -euo pipefail
 
 root=${0:A:h:h}
 catalog=https://thehubs.gg/downloads/mac-native/catalog.json
-statements=https://raw.githubusercontent.com/AscentsGG/hubs-releases/main/apps/mac
+statements=https://raw.githubusercontent.com/Ascent-Collective-LLC/hubs-releases/main/apps/mac
 work=$(mktemp -d)
 trap 'rm -rf $work' EXIT
 field() { python3 -c '
@@ -47,7 +47,7 @@ commit=$(field library commit)
 print "Library built from hubs-encryption $commit"
 git clone -q --no-checkout $root $work/source
 git -C $work/source cat-file -e "$commit^{commit}" 2>/dev/null \
-  || git -C $work/source fetch -q https://github.com/AscentsGG/hubs-encryption.git $commit
+  || git -C $work/source fetch -q https://github.com/Ascent-Collective-LLC/hubs-encryption.git $commit
 git -C $work/source checkout -q $commit
 zsh $work/source/rust/hubs-mls/build-reproducible.sh $work/rebuild 2>$work/build.log | tail -1 \
   || { cat $work/build.log >&2; print -u2 "The rebuild failed."; exit 1; }

@@ -1,4 +1,4 @@
-// Checks a signed statement from github.com/AscentsGG/hubs-releases.
+// Checks a signed statement from github.com/Ascent-Collective-LLC/hubs-releases.
 //
 //   node tools/verify-statement.mjs <statement.json> <statement.json.sig> [release-signing-key.pem]
 //

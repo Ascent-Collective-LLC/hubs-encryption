@@ -4,7 +4,7 @@ The encryption in private conversations is only as good as the code your browser
 
 ## What we publish
 
-With every web release we publish a signed statement in [github.com/AscentsGG/hubs-releases](https://github.com/AscentsGG/hubs-releases), under `releases/<release>.json`, with its signature beside it in `<release>.json.sig`. A statement holds:
+With every web release we publish a signed statement in [github.com/Ascent-Collective-LLC/hubs-releases](https://github.com/Ascent-Collective-LLC/hubs-releases), under `releases/<release>.json`, with its signature beside it in `<release>.json.sig`. A statement holds:
 
 - **The release and the commit it was built from.** `release` matches what `https://thehubs.gg/api/client-release` reports.
 - **Every file the release made, with its SHA-256.** That covers scripts, stylesheets, workers, WebAssembly, the camera background runtime and model, the service worker, and the offline pages.
@@ -13,6 +13,8 @@ With every web release we publish a signed statement in [github.com/AscentsGG/hu
 - **The asset origin.** Production loads built files from `https://cdn.thehubs.gg`. The page itself always comes from thehubs.gg.
 - **The rule that turns a built page into the served page.** The server moves each built-file address in a `src` or `href` attribute to the asset origin, and nothing else.
 - **What the statement does not cover** (below).
+
+The statements and the encryption code moved to this address in December 2026, with their history. The signing key is the same one, so a statement signed before the move still verifies. The app statements from before it name the old address of the code; statements are never edited after they are signed.
 
 ## Pinned in the page
 
@@ -73,10 +75,11 @@ You need Node 20 or newer. There are no dependencies to install.
 node tools/check-release.mjs --current
 ```
 
-This reads the release thehubs.gg is running and fetches its signed statement from github.com/AscentsGG/hubs-releases. It verifies the signature, then fetches the pages, the headers, every file the release made and a sample of carried files, from thehubs.gg and from the asset origin, and compares them. Useful options:
+This reads the release thehubs.gg is running and fetches its signed statement from github.com/Ascent-Collective-LLC/hubs-releases. It verifies the signature, then fetches the pages, the headers, every file the release made and a sample of carried files, from thehubs.gg and from the asset origin, and compares them. Useful options:
 
 - `--all` fetches every carried file too. That's a few thousand requests, so it takes several minutes.
 - `--site https://<address>` checks another address that serves Hubs, such as an organization's own domain.
+- `--from <folder or https address>` reads the statement and its signature from somewhere else, such as a folder you downloaded earlier. The signature is checked the same way.
 
 You can also check a signature with OpenSSL alone:
 

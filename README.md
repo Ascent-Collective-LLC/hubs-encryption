@@ -12,7 +12,7 @@ The rest of Hubs (the server, the website and the apps around this code) is not 
 | `rust/` | The same protocol in Rust, built on [mls-rs](https://github.com/awslabs/mls-rs), with Swift bindings and a small C interface | The iPhone, iPad, Mac and Windows apps |
 | `test-vectors/` | Known answers that both implementations must reproduce, and the link v2 reference that makes its own | Both test suites |
 | `docs/` | The protocol, the threat model, the security reviews and release fingerprints | |
-| `tools/` | `check-release.mjs`, which checks the live site against the signed release statements in [hubs-releases](https://github.com/AscentsGG/hubs-releases), and the release signing key | Your computer |
+| `tools/` | `check-release.mjs`, which checks the live site against the signed release statements in [hubs-releases](https://github.com/Ascent-Collective-LLC/hubs-releases), and the release signing key | Your computer |
 
 The two implementations talk to each other: a message sent from the website opens on a phone and the other way around. The test vectors and a live cross-check keep them in step.
 
@@ -69,7 +69,7 @@ The Rust tests include a live check against the TypeScript implementation, so ru
 
 ## Checking a release
 
-With every web release we publish a signed statement of every file the release serves, in [github.com/AscentsGG/hubs-releases](https://github.com/AscentsGG/hubs-releases). To check that thehubs.gg serves exactly what the statement for its current release lists (Node 20 or later, nothing to install):
+With every web release we publish a signed statement of every file the release serves, in [github.com/Ascent-Collective-LLC/hubs-releases](https://github.com/Ascent-Collective-LLC/hubs-releases). To check that thehubs.gg serves exactly what the statement for its current release lists (Node 20 or later, nothing to install):
 
 ```bash
 node tools/check-release.mjs --current
@@ -99,11 +99,11 @@ It ends with "Your rebuild matches this release" when every byte is the same. Th
 
 ### Rebuild the Windows app's encryption library
 
-Hubs for Windows does its encryption in `hubs_mls_ffi.dll`, built from `rust/` in this repository with the Rust that `rust/rust-toolchain.toml` pins. Each Windows release built from this repository, starting with 0.3.51, has a signed statement in [hubs-releases](https://github.com/AscentsGG/hubs-releases) (`apps/windows/<version>.json`) that names the commit and the library's Authenticode digest. [rust/hubs-mls-ffi/REPRODUCIBLE.md](rust/hubs-mls-ffi/REPRODUCIBLE.md) shows how to rebuild it on Windows and compare it with a release. The comparison needs only Python, on any system. `tools/check-windows-release.ps1` does all of it for the release thehubs.gg serves now, and the `windows-release` job runs it every day.
+Hubs for Windows does its encryption in `hubs_mls_ffi.dll`, built from `rust/` in this repository with the Rust that `rust/rust-toolchain.toml` pins. Each Windows release built from this repository, starting with 0.3.51, has a signed statement in [hubs-releases](https://github.com/Ascent-Collective-LLC/hubs-releases) (`apps/windows/<version>.json`) that names the commit and the library's Authenticode digest. [rust/hubs-mls-ffi/REPRODUCIBLE.md](rust/hubs-mls-ffi/REPRODUCIBLE.md) shows how to rebuild it on Windows and compare it with a release. The comparison needs only Python, on any system. `tools/check-windows-release.ps1` does all of it for the release thehubs.gg serves now, and the `windows-release` job runs it every day.
 
 ### Rebuild the Mac app's encryption library
 
-Hubs for Mac does its encryption in `HubsMLSFFI.framework`, built from `rust/hubs-mls` in this repository with the same pinned Rust. Each Mac release built from this repository, starting with 0.1.69, has a signed statement in [hubs-releases](https://github.com/AscentsGG/hubs-releases) (`apps/mac/<version>.json`) that names the commit and the library's code digest for each architecture. [rust/hubs-mls/REPRODUCIBLE.md](rust/hubs-mls/REPRODUCIBLE.md) shows how to rebuild it on a Mac and compare it with a release, and the comparison needs only Python, on any system. `tools/check-mac-release.sh` does all of it for the release thehubs.gg serves now, and the `mac-release` job runs it every day.
+Hubs for Mac does its encryption in `HubsMLSFFI.framework`, built from `rust/hubs-mls` in this repository with the same pinned Rust. Each Mac release built from this repository, starting with 0.1.69, has a signed statement in [hubs-releases](https://github.com/Ascent-Collective-LLC/hubs-releases) (`apps/mac/<version>.json`) that names the commit and the library's code digest for each architecture. [rust/hubs-mls/REPRODUCIBLE.md](rust/hubs-mls/REPRODUCIBLE.md) shows how to rebuild it on a Mac and compare it with a release, and the comparison needs only Python, on any system. `tools/check-mac-release.sh` does all of it for the release thehubs.gg serves now, and the `mac-release` job runs it every day.
 
 [docs/release-fingerprints.md](docs/release-fingerprints.md) explains what a statement covers, what it does not, and how to check a signature with OpenSSL alone.
 

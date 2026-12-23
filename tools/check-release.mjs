@@ -27,8 +27,13 @@ import { fileURLToPath } from "node:url";
 
 export const FORMAT = "hubs-release-fingerprints/1";
 export const DEFAULT_SITE = "https://thehubs.gg";
+/**
+ * Where the signed lists are read from. Another address or a folder of
+ * downloaded lists works too, with --from: what proves a list is its
+ * signature, not where it was read.
+ */
 export const DEFAULT_FROM =
-  "https://raw.githubusercontent.com/AscentsGG/hubs-releases/main/releases";
+  "https://raw.githubusercontent.com/Ascent-Collective-LLC/hubs-releases/main/releases";
 const HERE = dirname(fileURLToPath(import.meta.url));
 /**
  * The Hubs release signing key (Ed25519, public). A copy beside this script or
