@@ -192,6 +192,14 @@ Link v2 (the fix for LK-1) and history transfer to a newly linked device were de
 
 **Mac and Windows apps.** No Critical, High or Medium findings. Low and Info findings (number parsing, timer field checks, a link's secret kept after it was abandoned, text suggestions on the code field, a partial import on a storage error, large answers read whole before their size check, the code shown if the capture shield failed, a waiting link that never expired, history lost on a network error during import) are being fixed: most of the Windows ones in the release that ships link v2 and the rest in its next update, and the Mac ones in its next update.
 
+## Part 5, December 2026: a key change whose answer is lost
+
+A device changes a conversation's keys with a commit. This finding is about the server storing one while its answer never reaches the device that sent it.
+
+| ID | Severity | Area | Finding | Status |
+| --- | --- | --- | --- | --- |
+| LA-1 | Medium | Conversations | After a lost answer, a device ignored its own commit when it came back, so it stayed on the old epoch and could not open anything newer | Fixed on the website in December 2026 ([protocol.md](protocol.md), Unanswered commits), and earlier in the iPhone, Mac and Windows apps. Open in the apps: the same loss when the network sends the commit twice |
+
 ## What the reviews checked and found sound
 
 - Server authorization: every private conversation route checks the session; conversation routes check membership; envelope routes check the caller's own active device; welcomes and claims may only target member devices; blocks stop sending and claims. Call encryption routes check the channel, that it is a DM, and the caller's own live voice connection.
@@ -207,5 +215,5 @@ Link v2 (the fix for LK-1) and history transfer to a newly linked device were de
 
 - **An outside audit** of this code and of ts-mls, the first library without one (O3).
 - A signed full device list, so additions are bound by the identity key as removals now are (O7).
-- The fix for LK-1, so a new device can tell a link hand-off came from the person's own device.
-- The open items above: O11, RF-4, AE-7 to AE-17, and the decisions under SV-5, SV-10 and SV-11.
+- Link v2 on the iPhone, so a new iPhone too can tell a link hand-off came from the person's own device (LK-1).
+- The open items above: O11, RF-4, AE-7 to AE-17, LA-1 in the apps, and the decisions under SV-5, SV-10 and SV-11.

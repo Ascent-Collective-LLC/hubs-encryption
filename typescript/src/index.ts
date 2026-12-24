@@ -51,6 +51,7 @@ export {
   selfRemoveBody,
   signedRemovalsBody,
   signedRemovalsNote,
+  shorterPrivateDmTimer,
   timerLabel,
 } from "./protocol.js";
 export type {
@@ -161,6 +162,7 @@ export {
   groupWriteProblem,
   memoryStore,
   membershipProblem,
+  ownCommitEcho,
   removalCounts,
   trackGeneration,
 } from "./client.js";
@@ -175,6 +177,7 @@ export type {
   LinkBundle,
   LinkHistory,
   LinkOutcome,
+  PendingCommit,
   PrivateDmApi,
   PrivateDmClientOptions,
   SendCheck,

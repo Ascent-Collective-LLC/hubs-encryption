@@ -20,6 +20,7 @@ This page describes private conversations and encrypted calls as every Hubs clie
 | Padding | Pad until 256 bytes | Short messages all look the same size, on every platform |
 | Key packages | 20 per device, one-time, valid 90 days, replaced after 30 days, plus one last-resort key package per device | Lets someone add a device that is offline, with a bounded lifetime. The last-resort package (RFC 9420, section 16.8) keeps a device reachable when its one-time packages run out |
 | Device removal | Signed by the account's identity key or by the device itself; other devices remove a member only under the removal rule | The server alone cannot make devices drop a person's device |
+| Unanswered commits | A commit, its fingerprint and the state it leads to are stored before it is sent. The same device's own commit coming back moves it to that state (`ownCommitEcho`, vectors `mls.ownCommit`), and one the server never got is sent again as it is | An answer that is lost never leaves a device behind |
 | Missing messages | Each device counts the other person's MLS generations per epoch and sender, and shows one line when a gap stays open for 2 minutes | The server cannot drop a message in the middle of an epoch unnoticed |
 | Key updates | Each device commits fresh keys at least every 7 days | Post-compromise security even when no device changes |
 

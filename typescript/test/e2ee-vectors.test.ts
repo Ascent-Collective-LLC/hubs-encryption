@@ -29,6 +29,7 @@ import {
   backupRollbackProblem,
   dueGenerations,
   messageHeader,
+  ownCommitEcho,
   trackGeneration,
   membershipProblem,
   removalCounts,
@@ -439,6 +440,34 @@ test("e2ee vectors: missing messages, from generations to the notice rule", asyn
       }
     });
   }
+});
+
+test("e2ee vectors: a device follows its own commit after a lost answer", async () => {
+  const o = v.mls.ownCommit;
+  const digest = createHash("sha256").update(unhex(o.commitHex)).digest();
+  assert.equal(digest.subarray(0, 16).toString("base64"), o.fingerprint);
+  // On the old state Bob's next message cannot open; on the one the commit
+  // leads to, it does.
+  const label = { userId: "u_bob", deviceId: "device_bob_1" };
+  const next = b64(o.nextFromBob.mlsMessageHex);
+  await assert.rejects(receive(loadGroup(b64(o.beforeStateHex)), next, label));
+  const after = loadGroup(b64(o.afterStateHex));
+  assert.equal(Number(after.groupContext.epoch), o.epochAfter);
+  const opened = await receive(after, next, label);
+  assert.equal(opened.kind, "message");
+  // The other side opens the commit itself.
+  const bob = await receive(
+    await joinFromWelcome(b64(o.welcomeHex), keyPackage(o.keyPackage)),
+    b64(o.commitHex),
+    { userId: "u_alice", deviceId: "device_alice_1" },
+  );
+  assert.equal(bob.kind, "change");
+  for (const c of o.rule)
+    assert.equal(
+      ownCommitEcho(c.pending, c.envelope, c.here) !== null,
+      c.follows,
+      c.name,
+    );
 });
 
 test("e2ee vectors: one last-resort key package opens two welcomes", async () => {

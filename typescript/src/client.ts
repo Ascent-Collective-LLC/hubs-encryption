@@ -35,6 +35,7 @@ import {
   type PrivateDmReportedMessage,
   type PrivateDmRevocation,
   type PrivateDmState,
+  shorterPrivateDmTimer,
   timerLabel,
 } from "./protocol.js";
 import {
@@ -193,6 +194,8 @@ type LocalConversation = {
    * private conversation is one-to-one, so no other account may join.
    */
   peer?: string;
+  /** The direct message it belongs to, once this device knows it. */
+  dmChannelId?: string;
   /**
    * The disappearing timer as last announced inside the encryption. The
    * server's copy is only a hint: it cannot turn the timer off on its own.
@@ -202,6 +205,9 @@ type LocalConversation = {
    * id), so one delivered late never replaces a newer one. */
   timerSentAt?: number;
   timerId?: string;
+  /** This device started the conversation and hasn't told the other person
+   * its timer inside the encryption yet. */
+  announceTimer?: boolean;
   /** When this device last refreshed its own keys here with a commit. */
   updatedAt?: number;
   /** The MLS epoch of `group` (or of the last group, once it is cleared). */
@@ -230,7 +236,57 @@ type LocalConversation = {
   removalsNoted?: string;
   /** A welcome waiting for the person to review a safety code change. */
   heldWelcome?: HeldWelcome;
+  /** Commits this device sent, or was about to, with no answer yet. */
+  pendingCommits?: PendingCommit[];
 };
+
+/**
+ * A commit this device made, stored before it is sent (review C7, M2). The
+ * server may take it and the answer never arrive. The device then finds its
+ * own commit among the envelopes: the same fingerprint moves it to `group`,
+ * the state the commit leads to. One the server never got is sent again as
+ * it is, so no handshake key is used for two different commits. It goes as
+ * soon as this device stores a group at its epoch or a later one.
+ */
+export type PendingCommit = {
+  /** `envelopeFingerprint` of `commit`. */
+  fingerprint: string;
+  /** The epoch it leads to: one after the epoch it was made in. */
+  epoch: number;
+  /** The group state after it. */
+  group: string;
+  commit: string;
+  welcome: string | null;
+  welcomes: { deviceId: string; keyPackageId: string }[];
+  /** The device ids it removes. */
+  removes: string[];
+  /** The identity key whose signed-removals statement it carries. */
+  removalsNoted?: string;
+};
+/** How many unanswered commits a conversation keeps, newest last. */
+const PENDING_COMMITS = 4;
+
+/**
+ * The unanswered commit an envelope from this very device is, or null. It
+ * must be a commit with the stored fingerprint that leads on from exactly
+ * the epoch this device is at. With no group (one made here that gave way),
+ * only a first commit counts. The native clients must apply the same rule.
+ */
+export function ownCommitEcho(
+  pending: readonly PendingCommit[] | undefined,
+  envelope: { kind: string; senderDeviceId: string; fingerprint: string },
+  here: { deviceId: string; epoch: number },
+): PendingCommit | null {
+  if (envelope.kind !== "commit" || envelope.senderDeviceId !== here.deviceId)
+    return null;
+  return (
+    pending?.find(
+      (commit) =>
+        commit.fingerprint === envelope.fingerprint &&
+        commit.epoch === here.epoch + 1,
+    ) ?? null
+  );
+}
 
 /**
  * A welcome under an identity key this device had not pinned. It is not
@@ -998,10 +1054,11 @@ export class PrivateDmClient {
       const id = key.slice("conversation:".length);
       await this.exclusive(id, async () => {
         const local = await this.local(id);
-        if (local.group || local.heldWelcome)
+        if (local.group || local.heldWelcome || local.pendingCommits)
           await this.storeGroup(id, null, local.generation ?? 0, () => ({
             createdHere: false,
             heldWelcome: undefined,
+            pendingCommits: undefined,
           }));
       });
     }
@@ -2064,6 +2121,12 @@ export class PrivateDmClient {
       channelId,
       ...(timerSeconds !== undefined ? { timerSeconds } : {}),
     });
+    // Both people picked one, and the server says what they settled on: the
+    // shorter. It can never make this device's own choice longer.
+    const timer =
+      timerSeconds === undefined
+        ? undefined
+        : shorterPrivateDmTimer(timerSeconds, conversation.timerSeconds);
     await this.exclusive(conversation.id, async () => {
       const local = await this.local(conversation.id);
       const peer =
@@ -2080,8 +2143,11 @@ export class PrivateDmClient {
             createdHere: true,
             updatedAt: this.now(),
             trackedFrom: 0,
+            dmChannelId: channelId,
             ...(peer ? { peer } : {}),
-            ...(timerSeconds !== undefined ? { timerSeconds } : {}),
+            ...(timer !== undefined
+              ? { timerSeconds: timer, announceTimer: true }
+              : {}),
           }),
         );
       } else if (peer && !local.peer)
@@ -2150,9 +2216,14 @@ export class PrivateDmClient {
         if (problem) throw new StaleGroupError(problem);
         const current = stored ?? emptyLocal();
         generation = (current.generation ?? 0) + 1;
+        const { pendingCommits, ...next } = { ...current, ...fields(current) };
+        // This group is at or past them: they were taken, or never can be.
+        const waiting = pendingCommits?.filter(
+          (commit) => epoch === null || commit.epoch > epoch,
+        );
         return {
-          ...current,
-          ...fields(current),
+          ...next,
+          ...(waiting?.length ? { pendingCommits: waiting } : {}),
           group: encoded,
           epoch: epoch ?? current.epoch,
           generation,
@@ -2343,6 +2414,27 @@ export class PrivateDmClient {
       );
       if (!envelopes.length) break;
       for (const envelope of envelopes) {
+        const own = await this.ownCommit(
+          conversationId,
+          device,
+          group,
+          envelope,
+        );
+        if (own) {
+          // The server took this device's commit and the answer never came.
+          const before = group ? groupMembers(group) : [];
+          group = own.state;
+          cursor = Math.max(cursor, envelope.seq);
+          generation = await this.committed(
+            conversationId,
+            before,
+            group,
+            generation,
+            own.commit.removalsNoted,
+            cursor,
+          );
+          continue;
+        }
         group = await this.apply(conversationId, device, group, envelope);
         cursor = Math.max(cursor, envelope.seq);
         // Save as we go: an advanced ratchet must never be used twice.
@@ -2357,6 +2449,108 @@ export class PrivateDmClient {
     }
     await this.tellMissing(conversationId);
     if (group) await this.reconcile(conversationId, group, generation, attempt);
+    await this.announceStartTimer(conversationId, device);
+  }
+
+  /**
+   * The timer a conversation starts with, said once inside the encryption as
+   * soon as the other person has a device here, so both sides show and use
+   * the same one. A later sync tries again until it is out; a timer anyone
+   * announced meanwhile stands instead.
+   */
+  private async announceStartTimer(conversationId: string, device: DeviceKeys) {
+    const local = await this.local(conversationId);
+    if (!local.announceTimer) return;
+    const done = () =>
+      this.patchLocal(conversationId, () => ({ announceTimer: undefined }));
+    if (local.timerSentAt !== undefined || local.timerSeconds === undefined)
+      return done();
+    if (
+      !local.group ||
+      !groupMembers(loadGroup(local.group)).some((m) => m.userId === local.peer)
+    )
+      return;
+    try {
+      await this.encryptAndSend(
+        { id: conversationId, timerSeconds: local.timerSeconds },
+        "",
+        "timer",
+        device,
+      );
+      await done();
+    } catch {
+      // Not out, as far as this device knows: still to be announced.
+      await this.patchLocal(conversationId, () => ({
+        timerSentAt: undefined,
+        timerId: undefined,
+      }));
+    }
+  }
+
+  /** This device's own commit, come back after its answer was lost (`ownCommitEcho`). */
+  private async ownCommit(
+    conversationId: string,
+    device: DeviceKeys,
+    group: ClientState | null,
+    envelope: PrivateDmEnvelope,
+  ): Promise<{ state: ClientState; commit: PendingCommit } | null> {
+    if (
+      envelope.kind !== "commit" ||
+      envelope.senderDeviceId !== device.deviceId
+    )
+      return null;
+    const here = await this.local(conversationId);
+    if (!here.pendingCommits?.length) return null;
+    const commit = ownCommitEcho(
+      here.pendingCommits,
+      {
+        kind: envelope.kind,
+        senderDeviceId: envelope.senderDeviceId,
+        fingerprint: await envelopeFingerprint(envelope.ciphertext),
+      },
+      {
+        deviceId: device.deviceId,
+        epoch: group ? Number(group.groupContext.epoch) : (here.epoch ?? 0),
+      },
+    );
+    if (!commit) return null;
+    const state = loadGroup(commit.group);
+    // The same rules as when it was made: only a group this device accepts.
+    return groupConversationId(state) === conversationId &&
+      (await this.acceptMembers(conversationId, groupMembers(state)))
+      ? { state, commit }
+      : null;
+  }
+
+  /** The server has this device's commit: the state it leads to is the group now. */
+  private async committed(
+    conversationId: string,
+    before: GroupMember[],
+    state: ClientState,
+    baseGeneration: number,
+    removalsNoted?: string,
+    cursor = 0,
+  ) {
+    const generation = await this.storeGroup(
+      conversationId,
+      state,
+      baseGeneration,
+      (current) => ({
+        cursor: Math.max(current.cursor, cursor),
+        createdHere: false,
+        updatedAt: this.now(),
+        ...(removalsNoted ? { removalsNoted } : {}),
+      }),
+    );
+    await this.checkIdentities(conversationId, groupMembers(state));
+    await this.followFrom(conversationId, state);
+    await this.notePeerLeft(
+      conversationId,
+      before,
+      groupMembers(state),
+      Number(state.groupContext.epoch),
+    );
+    return generation;
   }
 
   private async apply(
@@ -2428,6 +2622,9 @@ export class PrivateDmClient {
         // welcome brings it back.
         if (result.state.groupActiveState.kind === "removedFromGroup") {
           result.release();
+          await this.patchLocal(conversationId, (l) =>
+            l.pendingCommits ? { pendingCommits: undefined } : null,
+          );
           await this.append(conversationId, {
             id: `removed:${envelope.id}`,
             kind: "notice",
@@ -2846,6 +3043,28 @@ export class PrivateDmClient {
         PRIVATE_DM_KEY_UPDATE_SECONDS * 1000 ||
       (!!note && local.removalsNoted !== own?.publicKey);
     if (!missing.length && !retired.length && !due) return;
+    // A commit made in this epoch that the server never answered goes out
+    // again as it is, while what it changes is still wanted.
+    const wanted = new Set(missing.map((d) => d.id));
+    const [again] = (local.pendingCommits ?? [])
+      .slice(-1)
+      .filter(
+        (commit) =>
+          commit.epoch === Number(group.groupContext.epoch) + 1 &&
+          commit.welcomes.every((w) => wanted.has(w.deviceId)) &&
+          commit.removes.every((id) => !active.has(id)),
+      );
+    if (again) {
+      await this.postCommit(
+        conversationId,
+        members,
+        again,
+        generation,
+        attempt,
+      );
+      // What changed since it was made still goes out before any message.
+      return this.syncHere(conversationId, attempt + 1);
+    }
     const claimed = missing.length
       ? (
           await this.api<{
@@ -2898,6 +3117,51 @@ export class PrivateDmClient {
     );
     if (!(await this.acceptMembers(conversationId, groupMembers(change.state))))
       return;
+    const removed = new Set(retired.map((m) => m.leafIndex));
+    const pending: PendingCommit = {
+      fingerprint: await envelopeFingerprint(change.commit),
+      epoch: Number(change.state.groupContext.epoch),
+      group: saveGroup(change.state),
+      commit: change.commit,
+      welcome: change.welcome,
+      welcomes: change.welcome
+        ? usable.map((c) => ({
+            deviceId: c.device.id,
+            keyPackageId: c.keyPackageId,
+          }))
+        : [],
+      removes: members
+        .filter((m) => removed.has(m.leafIndex))
+        .map((m) => m.deviceId),
+      ...(note && own ? { removalsNoted: own.publicKey } : {}),
+    };
+    // Stored before it goes out: once the server has it, this device must be
+    // able to follow it even if the answer never comes.
+    await this.patchLocal(conversationId, (l) => ({
+      pendingCommits: [...(l.pendingCommits ?? []), pending].slice(
+        -PENDING_COMMITS,
+      ),
+    }));
+    await this.postCommit(
+      conversationId,
+      members,
+      pending,
+      generation,
+      attempt,
+    );
+  }
+
+  /** Send a stored commit, then move to the state it leads to. */
+  private async postCommit(
+    conversationId: string,
+    before: GroupMember[],
+    pending: PendingCommit,
+    generation: number,
+    attempt: number,
+  ): Promise<void> {
+    const state = loadGroup(pending.group);
+    if (!(await this.acceptMembers(conversationId, groupMembers(state))))
+      return;
     const device = (await this.device())!;
     try {
       await this.api(
@@ -2906,23 +3170,29 @@ export class PrivateDmClient {
         {
           deviceId: device.deviceId,
           kind: "commit",
-          epoch: change.epoch,
-          ciphertext: change.commit,
-          welcomes: change.welcome
-            ? usable.map((c) => ({
-                deviceId: c.device.id,
-                keyPackageId: c.keyPackageId,
-                ciphertext: change.welcome,
-              }))
-            : [],
+          epoch: pending.epoch - 1,
+          ciphertext: pending.commit,
+          welcomes: pending.welcomes.map((w) => ({
+            ...w,
+            ciphertext: pending.welcome,
+          })),
         },
       );
     } catch (error) {
+      // Refused as it is, so sending it again would never work.
+      if ((error as ApiError).status === 400)
+        await this.patchLocal(conversationId, (l) => ({
+          pendingCommits: l.pendingCommits?.filter(
+            (commit) => commit.fingerprint !== pending.fingerprint,
+          ),
+        }));
       if ((error as ApiError).code !== "EPOCH_CHANGED" || attempt > 2)
         throw error;
-      // Someone else changed the conversation first. A group made here that
-      // never went out gives way to theirs; then catch up and try again.
-      // It reads from the start again: a welcome it passed joins now.
+      // Someone changed the conversation first: another device, or this one,
+      // with an answer that was lost. A group made here that never went out
+      // gives way to theirs; then catch up and try again. It reads from the
+      // start again: a welcome it passed joins now, and this device's own
+      // commit, still stored, is found there too.
       if ((await this.local(conversationId)).createdHere)
         await this.storeGroup(conversationId, null, generation, () => ({
           createdHere: false,
@@ -2930,18 +3200,12 @@ export class PrivateDmClient {
         }));
       return this.syncHere(conversationId, attempt + 1);
     }
-    await this.storeGroup(conversationId, change.state, generation, () => ({
-      createdHere: false,
-      updatedAt: this.now(),
-      ...(note ? { removalsNoted: own?.publicKey } : {}),
-    }));
-    await this.checkIdentities(conversationId, groupMembers(change.state));
-    await this.followFrom(conversationId, change.state);
-    await this.notePeerLeft(
+    await this.committed(
       conversationId,
-      members,
-      groupMembers(change.state),
-      Number(change.state.groupContext.epoch),
+      before,
+      state,
+      generation,
+      pending.removalsNoted,
     );
   }
 
@@ -3215,6 +3479,51 @@ export class PrivateDmClient {
       `/private-dms/conversations/${conversationId}/read`,
       { expectedUserId: this.userId },
     );
+  }
+
+  /** Remember which direct message a conversation belongs to. */
+  rememberChannel(conversationId: string, dmChannelId: string) {
+    return this.patchLocal(conversationId, (local) =>
+      local.dmChannelId === dmChannelId ? null : { dmChannelId },
+    );
+  }
+  /**
+   * Saved conversations of one direct message that the server doesn't list
+   * any more, with messages still on this device: they ended elsewhere.
+   * `listed` is every conversation id the server gave. One saved before
+   * this device noted its direct message counts by the other person.
+   */
+  async endedHere(
+    dmChannelId: string,
+    otherUserId: string,
+    listed: readonly string[],
+  ): Promise<string[]> {
+    const ended: string[] = [];
+    for (const key of await this.store.keys("conversation:")) {
+      const id = key.slice("conversation:".length);
+      if (listed.includes(id)) continue;
+      const local = await this.local(id);
+      const here = local.dmChannelId
+        ? local.dmChannelId === dmChannelId
+        : local.peer === otherUserId;
+      if (here && (await this.messages(id)).length) ended.push(id);
+    }
+    return ended;
+  }
+
+  /** End a conversation for both people and delete this device's copy. */
+  async end(conversationId: string) {
+    await this.exclusive(conversationId, () =>
+      this.api(
+        "POST",
+        `/private-dms/conversations/${conversationId}/end`,
+        {},
+      ).catch((error: ApiError) => {
+        // Already ended by the other person: this copy still goes.
+        if (error.code !== "PRIVATE_DM_GONE") throw error;
+      }),
+    );
+    await this.forget(conversationId);
   }
 
   /** Forget a conversation on this device only. */

@@ -25,6 +25,9 @@ export const PRIVATE_DM_DEFAULT_TIMER = 604800;
  * long, even with the timer off. Devices keep their own copy.
  */
 export const PRIVATE_DM_MAX_QUEUE_SECONDS = 30 * 86400;
+/** The timer two choices settle on: the shorter one, where 0 is Off. */
+export const shorterPrivateDmTimer = (a: number, b: number) =>
+  a && b ? Math.min(a, b) : a || b;
 export const isPrivateDmTimer = (seconds: number) =>
   PRIVATE_DM_TIMERS.some((timer) => timer.seconds === seconds);
 export const timerLabel = (seconds: number) =>
@@ -389,6 +392,10 @@ export type PrivateDmDevice = {
   createdAt: string;
   /** The client this device last ran can sign removals (this account's own list only). */
   signsRemovals?: boolean;
+  /** What it is, such as "Chrome on Windows", and when it was last used
+   * (this account's own list only). */
+  label?: string;
+  lastUsedAt?: string;
 };
 /**
  * A removed device, as the server lists it for a conversation's members.
