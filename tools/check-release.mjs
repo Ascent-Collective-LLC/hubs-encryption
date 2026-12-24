@@ -145,16 +145,18 @@ export function encryptionFiles(statement) {
 export function currentEncryptionFiles(statement) {
   const current = [];
   for (const name of ["hubs-private-calls", "hubs-private-messages"]) {
-    const prefix = `/assets/${name}-`;
+    // Only the file itself: a release may also list its compressed copy, which
+    // ends in .js.br and never has the fingerprint of the file.
+    const named = new RegExp(`^/assets/${name}-[0-9a-f]{16}\\.js$`);
     const made = Object.entries(statement.files).filter(([path]) =>
-      path.startsWith(prefix),
+      named.test(path),
     );
     if (made.length) {
       current.push(...made);
       continue;
     }
     const carried = Object.entries(statement.carried)
-      .filter(([path]) => path.startsWith(prefix))
+      .filter(([path]) => named.test(path))
       .sort(([, [, a]], [, [, b]]) => String(b).localeCompare(String(a)));
     if (carried.length) current.push([carried[0][0], carried[0][1][0]]);
   }
